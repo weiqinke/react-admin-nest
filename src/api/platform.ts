@@ -112,9 +112,16 @@ export const listAssets = (query: Record<string, any> = {}) => request("/api/ass
 
 export const getAsset = (id: string) => request(`/api/assets/${segment(id)}`, "GET");
 
+export const getAssetByCode = (code: string) => request(`/api/assets/by-code/${segment(code)}`, "GET");
+
 export const createAsset = (payload: Record<string, any>) => request("/api/assets", "POST", payload);
 
 export const updateAsset = (id: string, payload: Record<string, any>) => request(`/api/assets/${segment(id)}`, "PUT", payload);
+
+export const recordAssetLabelPrint = (payload: { asset_ids: string[]; format?: "qr" | "barcode" | "both"; note?: string }) =>
+  request("/api/assets/label-prints", "POST", payload);
+
+export const listAssetLabelPrints = (limit = 20) => request("/api/assets/label-prints", "GET", { limit });
 
 export const setUserDepartment = (id: string, departmentId: string) => request(`/api/users/${segment(id)}/department`, "PUT", { department_id: departmentId || "" });
 
@@ -262,14 +269,21 @@ export const removeMyTicketWatcher = (id: string) => request(`/api/me/tickets/${
 
 export const listMyTicketWatchers = (id: string) => request(`/api/me/tickets/${segment(id)}/watchers`, "GET");
 
-/** 全局搜索。登录即可。data: { query, list:[{type,id,title,extra?}] } */
-export const globalSearch = (q: string) => request("/api/search", "GET", { q });
+export const listTicketLinks = (id: string) => request(`/api/tickets/${segment(id)}/links`, "GET", {}, { skipErrorMessage: true });
+
+/** 全局搜索。登录即可。data: { query, list:[{type,id,title,extra?,snippet?,path?}], counts, took_ms } */
+export const globalSearch = (q: string, types?: string) => request("/api/search", "GET", compact({ q, types }));
 
 export const listJobs = () => request("/api/jobs", "GET");
 
 export const setJobEnabled = (code: string, enabled: boolean) => request(`${jobPath(code)}/status`, "PUT", { enabled });
 
-export const runJob = (code: string) => request(`${jobPath(code)}/run`, "POST", {});
+export const runJob = (code: string, params?: Record<string, any>) => {
+  const body = params && Object.keys(params).length ? { params } : {};
+  return request(`${jobPath(code)}/run`, "POST", body);
+};
+
+export const previewJob = (code: string, retentionDays?: number) => request(`${jobPath(code)}/preview`, "GET", retentionDays ? { retention_days: retentionDays } : {});
 
 export const listJobRuns = (code: string, limit = 20) => request(`${jobPath(code)}/runs`, "GET", { limit });
 

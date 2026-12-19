@@ -40,7 +40,14 @@ export const listFlags = () => request("/api/flags", "GET");
 /** 当前用户生效的 flag 映射。登录即可。 */
 export const listMyFlags = () => request("/api/me/flags", "GET");
 
-export const upsertFlag = (payload: { code: string; name: string; description?: string; enabled: boolean }) => request("/api/flags", "PUT", payload);
+export const upsertFlag = (payload: { code: string; name: string; description?: string; enabled: boolean; role_codes?: string[] }) =>
+  request("/api/flags", "PUT", payload);
+
+/** 幂等请求最近记录。需要 config:read。data: { list } */
+export const listIdempotencyRecords = (limit = 50) => request("/api/idempotency/records", "GET", { limit });
+
+/** 按幂等键查询单条记录（含 first_request_id）。需要 config:read 或键属主。 */
+export const getIdempotencyRecord = (key: string) => request(`/api/idempotency/records/${segment(key)}`, "GET");
 
 /** 侧栏固定 / 最近。data: { pins, recent } */
 export const getMenuPins = () => request("/api/me/menu-pins", "GET");
@@ -71,7 +78,10 @@ export const NOTIFY_EVENT_LABELS: Record<string, string> = {
   "ticket.due": "工单到期",
   announcement: "公告",
   "security.login_new_ip": "新 IP 登录",
-  "job.failure": "任务失败"
+  "security.apikey_expire": "API Key 即将过期",
+  "job.failure": "任务失败",
+  "approval.breakglass": "应急提权审批",
+  "asset.assign": "资产保管变更"
 };
 
 export const NOTIFY_CHANNEL_LABELS: Record<string, string> = {
@@ -99,3 +109,22 @@ export const listNotifyDispatches = (limit = 50) => request("/api/notify/dispatc
 
 /** 邮件模板预览（不发送）。需要 config:read。 */
 export const previewMailTemplate = (payload: { code: string; channel?: string; vars?: Record<string, any> }) => request("/api/mail/templates/preview", "POST", payload);
+/** 自定义筛选视图（Saved Filters）。resource: user | ticket | asset | audit | webhook_delivery */
+export type SavedFilterItem = {
+  id: string;
+  resource: string;
+  name: string;
+  query: Record<string, any>;
+  is_default: boolean;
+};
+
+export const listSavedFilters = (resource: string) => request("/api/me/saved-filters", "GET", { resource });
+
+export const getDefaultSavedFilter = (resource: string) => request("/api/me/saved-filters/default", "GET", { resource });
+
+export const createSavedFilter = (payload: { resource: string; name: string; query: Record<string, any> }) =>
+  request("/api/me/saved-filters", "POST", payload);
+
+export const setDefaultSavedFilter = (id: string) => request(`/api/me/saved-filters/${segment(id)}/default`, "PUT", {});
+
+export const deleteSavedFilter = (id: string) => request(`/api/me/saved-filters/${segment(id)}`, "DELETE");

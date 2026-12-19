@@ -1,7 +1,8 @@
 import { hasPermission } from "@/api/announcement";
-import { cancelJobRun, listJobRuns, listJobs, runJob, setJobEnabled } from "@/api/platform";
+import { cancelJobRun, listJobRuns, listJobs, previewJob, runJob, setJobEnabled } from "@/api/platform";
 import PageIntroduction from "@/components/PageIntroduction";
-import { Button, Drawer, Space, Switch, Table, Tag, message } from "antd";
+import { Alert, Button, Descriptions, Drawer, Form, InputNumber, Modal, Segmented, Space, Spin, Switch, Table, Tag, Typography, message } from "antd";
+import Schedule from "./Schedule";
 import { FC, useEffect, useState } from "react";
 
 const infos = [{ title: "系统管理" }, { title: "定时任务" }];
@@ -15,14 +16,65 @@ function intervalText(seconds: number) {
 
 const JobAdmin: FC = () => {
   const [list, setList] = useState<any[]>([]);
+  const [view, setView] = useState("任务列表");
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [runs, setRuns] = useState<any[]>([]);
   const [code, setCode] = useState("");
-  const canWrite = hasPermission("job:write");
+  const [runTarget, setRunTarget] = useState<any>(null);
+  const [runningWithParams, setRunningWithParams] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<any>(null);
+  const [runForm] = Form.useForm();
+  const canWrite = hasPermission("job:write") || hasPermission("*");
+
+  const openParamRun = (row: any) => {
+    setRunTarget(row);
+    setPreviewData(null);
+    runForm.resetFields();
+    if (row.code === "log.purge") {
+      runForm.setFieldsValue({ retention_days: 90 });
+    }
+  };
+
+  const loadPurgePreview = async () => {
+    if (runTarget?.code !== "log.purge") return;
+    const retentionDays = runForm.getFieldValue("retention_days");
+    setPreviewLoading(true);
+    try {
+      const res = await previewJob("log.purge", retentionDays || undefined);
+      setPreviewData(res.data?.data || null);
+    } catch {
+      setPreviewData(null);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const submitParamRun = async (values: { retention_days?: number }) => {
+    if (!runTarget?.code) return;
+    const params: Record<string, number> = {};
+    if (values.retention_days != null) params.retention_days = Number(values.retention_days);
+    setRunningWithParams(true);
+    try {
+      const res = await runJob(runTarget.code, Object.keys(params).length ? params : undefined);
+      const run = res.data?.data;
+      message.success(run?.message ? `已执行：${run.message}` : "已执行");
+      setRunTarget(null);
+      setPreviewData(null);
+      load();
+    } finally {
+      setRunningWithParams(false);
+    }
+  };
 
   const load = () => {
+    setLoading(true);
+    setFailed(false);
     listJobs()
       .then(res => setList(res.data?.data?.list || []))
-      .catch(() => setList([]));
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
   };
 
   const openRuns = (jobCode: string) => {
@@ -91,20 +143,25 @@ const JobAdmin: FC = () => {
     { title: "错误", dataIndex: "last_error", ellipsis: true, responsive: ["xl"], render: (value: string) => value || "—" },
     {
       title: "操作",
-      width: 180,
+      width: 260,
       render: (row: any) => (
         <Space>
           {canWrite ? (
-            <Button
-              size="small"
-              type="primary"
-              onClick={async () => {
-                await runJob(row.code);
-                message.success("已执行");
-                load();
-              }}>
-              立即执行
-            </Button>
+            <>
+              <Button
+                size="small"
+                type="primary"
+                onClick={async () => {
+                  await runJob(row.code);
+                  message.success("已执行");
+                  load();
+                }}>
+                立即执行
+              </Button>
+              <Button size="small" onClick={() => openParamRun(row)}>
+                带参执行
+              </Button>
+            </>
           ) : null}
           <Button size="small" onClick={() => openRuns(row.code)}>
             记录
@@ -121,7 +178,21 @@ const JobAdmin: FC = () => {
         introduction="有 cron_expr（五段）时按表达式触发，否则用固定间隔。ticket.due_remind 会给到期未关闭工单发一次提醒。announcement.start 在预约公告到点后补发「新公告」。log.purge 按保留天数清理日志。"
       />
       <div className="admin-card">
-        <Table rowKey="code" columns={columns} dataSource={list} pagination={false} scroll={{ x: 1280 }} />
+        <Space className="mb-3" wrap>
+          <Segmented options={["任务列表", "任务排期"]} value={view} onChange={setView} />
+          <Button onClick={load} loading={loading}>
+            刷新
+          </Button>
+        </Space>
+        <Spin spinning={loading}>
+          {failed ? (
+            <Alert type="warning" showIcon title="任务加载失败，请刷新重试" />
+          ) : view === "任务排期" ? (
+            <Schedule jobs={list} onHistory={openRuns} />
+          ) : (
+            <Table rowKey="code" columns={columns} dataSource={list} pagination={false} scroll={{ x: 1280 }} />
+          )}
+        </Spin>
       </div>
       <Drawer open={Boolean(code)} title={code ? `${code} 的执行记录` : "执行记录"} size={640} onClose={() => setCode("")}>
         <Table
@@ -163,6 +234,65 @@ const JobAdmin: FC = () => {
           ]}
         />
       </Drawer>
+      <Modal
+        open={Boolean(runTarget)}
+        title={runTarget ? `带参执行：${runTarget.name || runTarget.code}` : "带参执行"}
+        okText="执行任务"
+        cancelText="取消"
+        confirmLoading={runningWithParams}
+        onOk={() => runForm.submit()}
+        onCancel={() => {
+          setRunTarget(null);
+          setPreviewData(null);
+        }}
+        destroyOnHidden>
+        <Form form={runForm} layout="vertical" onFinish={submitParamRun}>
+          <Alert
+            className="mb-3"
+            type="info"
+            showIcon
+            title={
+              runTarget?.code === "log.purge"
+                ? "本次手动执行传入的 retention_days 将临时覆盖系统参数 log.retention_days，并记录到本次执行说明中。"
+                : "后端白名单支持传入 retention_days（1–3650）。留空将按任务默认配置执行，传入值会写入本次执行记录。"
+            }
+          />
+          <Form.Item
+            name="retention_days"
+            label="日志保留天数（retention_days）"
+            extra="范围 1–3650 天；留空则使用默认系统参数。"
+            rules={[
+              {
+                validator: (_, value) => {
+                  if (value == null || value === "") return Promise.resolve();
+                  if (Number.isInteger(value) && value >= 1 && value <= 3650) return Promise.resolve();
+                  return Promise.reject(new Error("请填写 1 到 3650 之间的整数"));
+                }
+              }
+            ]}>
+            <InputNumber min={1} max={3650} precision={0} placeholder="留空按默认配置执行" className="w-full" />
+          </Form.Item>
+          {runTarget?.code === "log.purge" ? (
+            <div className="mb-2">
+              <Space className="mb-2">
+                <Button size="small" loading={previewLoading} onClick={loadPurgePreview}>
+                  预估将清理条数
+                </Button>
+                <Typography.Text type="secondary" className="text-xs">
+                  调用 GET /api/jobs/log.purge/preview，仅统计不删除
+                </Typography.Text>
+              </Space>
+              {previewData ? (
+                <Descriptions size="small" bordered column={3}>
+                  <Descriptions.Item label="登录日志">{previewData.login_log ?? 0}</Descriptions.Item>
+                  <Descriptions.Item label="审计日志">{previewData.audit_log ?? 0}</Descriptions.Item>
+                  <Descriptions.Item label="访问日志">{previewData.api_access_log ?? 0}</Descriptions.Item>
+                </Descriptions>
+              ) : null}
+            </div>
+          ) : null}
+        </Form>
+      </Modal>
     </div>
   );
 };

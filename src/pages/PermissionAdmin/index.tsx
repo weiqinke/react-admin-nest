@@ -1,3 +1,5 @@
+import { hasPermission } from "@/api/announcement";
+import PermissionUsage from "./PermissionUsage";
 import { PermissionEditModal } from "@/components/Modals";
 import PageIntroduction from "@/components/PageIntroduction";
 import { findPermissions, removePermissionItem } from "@/api/permission";
@@ -10,6 +12,8 @@ const { confirm } = Modal;
 const infos = [{ title: "系统设置" }, { title: "权限管理" }];
 
 const PermissionAdmin: FC = () => {
+  const [analyzing, setAnalyzing] = useState(false);
+  const canAnalyze = hasPermission("role:read") || hasPermission("*");
   const [dataSource, setDataSource] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
@@ -117,10 +121,12 @@ const PermissionAdmin: FC = () => {
           <Button type="primary" icon={<PlusOutlined />} iconPosition="end" onClick={() => setEditing({})}>
             添加权限
           </Button>
+          {canAnalyze && <Button onClick={() => setAnalyzing(true)}>权限使用分析</Button>}
         </Space>
         <Table rowKey="code" columns={columns} dataSource={visibleList} loading={loading} pagination={{ pageSize: 20 }} />
       </div>
 
+      {canAnalyze && analyzing && <PermissionUsage permissions={dataSource} onClose={() => setAnalyzing(false)} />}
       {editing && <PermissionEditModal permission={editing} onOk={loadList} onCancel={() => setEditing(null)} />}
     </div>
   );
