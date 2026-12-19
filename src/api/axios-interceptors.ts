@@ -5,12 +5,15 @@ import { promptStepUp } from "@/utils/stepUp";
 
 const PUBLIC_PATHS = [
   "/health",
+  "/status",
+  "/readyz",
   "/api/captcha",
   "/api/crypto/public-key",
   "/api/register",
   "/api/login",
   "/api/token/refresh",
   "/api/site",
+  "/api/announcements/preview",
   "/api/password/forgot",
   "/api/password/reset",
   "/version",

@@ -34,7 +34,9 @@ import TicketStatusTag from "@/components/TicketStatusTag";
 import { findUserOptions } from "@/api/user";
 import { Button, Descriptions, Drawer, Form, Input, Rate, Select, Space, Spin, Tag, Timeline, TreeSelect, message } from "antd";
 import dayjs from "dayjs";
-import { FC, useEffect, useState } from "react";
+import { FC, useCallback, useEffect, useState } from "react";
+import QuickReplies from "./QuickReplies";
+import TicketLinks from "./TicketLinks";
 
 const actionLabel: Record<string, string> = {
   create: "提交",
@@ -54,9 +56,36 @@ type Props = {
   onChanged: () => void;
 };
 
-const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
+const TicketPanel: FC<Props> = props => {
+  const viewerId = String(getUserState().uid || "");
+  return <TicketTrail key={[viewerId, props.mine, props.ticketId].join(":")} {...props} viewerId={viewerId} />;
+};
+
+const TicketTrail: FC<Props & { viewerId: string }> = props => {
+  const [path, setPath] = useState([props.ticketId]);
+  const [drafts, setDrafts] = useState(new Map<string, string>());
+  const current = path[path.length - 1];
+
+  const navigate = (destination: string | null, draft?: string) => {
+    if (draft !== undefined) setDrafts(previous => new Map(previous).set(current, draft));
+    setPath(previous => (destination ? [...previous, destination] : previous.slice(0, -1)));
+  };
+
+  return <TicketDetail key={current} {...props} ticketId={current} draft={drafts.get(current) || ""} canGoBack={path.length > 1} navigate={navigate} />;
+};
+
+type DetailProps = Props & {
+  viewerId: string;
+  draft: string;
+  canGoBack: boolean;
+  navigate: (id: string | null, draft?: string) => void;
+};
+
+const TicketDetail: FC<DetailProps> = ({ ticketId, mine, onClose, onChanged, viewerId, draft, canGoBack, navigate }) => {
   const [ticket, setTicket] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [showLinks, setShowLinks] = useState(false);
+  const canReadLinks = hasPermission("ticket:read") || hasPermission("*");
   const [action, setAction] = useState("");
   const [users, setUsers] = useState<any[]>([]);
   const [depts, setDepts] = useState<any[]>([]);
@@ -68,12 +97,12 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
   const [saving, setSaving] = useState(false);
   const canWrite = !mine && hasPermission("ticket:write");
 
-  const loadWatchers = () => {
+  const loadWatchers = useCallback(() => {
     const request = mine ? listMyTicketWatchers(ticketId) : listTicketWatchers(ticketId);
     request.then(res => setWatchers((res.data?.data?.list || []).map(String))).catch(() => setWatchers([]));
-  };
+  }, [ticketId, mine]);
 
-  const loadMeta = () => {
+  const loadMeta = useCallback(() => {
     if (mine) {
       setAllowed([]);
       setParticipants(null);
@@ -85,9 +114,9 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
     getTicketParticipants(ticketId)
       .then(res => setParticipants(res.data?.data || null))
       .catch(() => setParticipants(null));
-  };
+  }, [ticketId, mine]);
 
-  const load = () => {
+  const load = useCallback(() => {
     setLoading(true);
     const request = mine ? getMyTicket(ticketId) : getTicket(ticketId);
     request
@@ -96,28 +125,14 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
       .finally(() => setLoading(false));
     loadWatchers();
     loadMeta();
-  };
+  }, [ticketId, mine, loadMeta, loadWatchers]);
 
-  const viewerId = String(getUserState().uid || "");
   const isCreator = !!ticket && String(ticket.creator_id) === viewerId;
   const watching = watchers.includes(viewerId);
 
   useEffect(() => {
-    setAction("");
-    setTicket(null);
-    setAllowed([]);
-    setParticipants(null);
-    form.resetFields();
-    commentForm.resetFields();
-    setLoading(true);
-    const request = mine ? getMyTicket(ticketId) : getTicket(ticketId);
-    request
-      .then(res => setTicket(res.data?.data || null))
-      .catch(() => setTicket(null))
-      .finally(() => setLoading(false));
-    loadWatchers();
-    loadMeta();
-  }, [ticketId, mine, form, commentForm]);
+    load();
+  }, [load]);
 
   useEffect(() => {
     if (hasPermission("user:read")) {
@@ -183,7 +198,7 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
       const send = mine ? commentMyTicket : commentTicket;
       const res = await send(ticketId, values.content);
       setTicket(res.data?.data || null);
-      commentForm.resetFields();
+      commentForm.setFieldValue("content", "");
       message.success("已留言");
       onChanged();
     } finally {
@@ -195,8 +210,32 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
   const open = ticket && ticket.status !== "closed";
   const canComment = Boolean(open && (mine || canWrite));
 
+  const visit = (id: string | null) => navigate(id, canComment ? commentForm.getFieldValue("content") || "" : undefined);
+  const insertReply = (reply: string) => {
+    const content = commentForm.getFieldValue("content") || "";
+    const combined = content && !content.endsWith("\n") ? content + "\n" + reply : content + reply;
+    if (combined.length > 1024) {
+      message.warning("插入后留言会超过 1024 个字符，请先缩短内容");
+      return;
+    }
+    commentForm.setFieldValue("content", combined);
+    commentForm.getFieldInstance("content")?.focus({ cursor: "end" });
+  };
+
   return (
-    <Drawer open title={ticket?.title || "工单"} size={560} onClose={onClose} destroyOnHidden>
+    <Drawer
+      open
+      title={ticket?.title || "工单"}
+      size={560}
+      onClose={onClose}
+      destroyOnHidden
+      extra={
+        canGoBack && (
+          <Button disabled={saving || loading} onClick={() => visit(null)}>
+            返回上一工单
+          </Button>
+        )
+      }>
       {loading ? (
         <div className="flex justify-center py-16">
           <Spin />
@@ -294,6 +333,11 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
               }}>
               {watching ? "取消关注" : "关注工单"}
             </Button>
+            {canReadLinks && (
+              <Button size="small" aria-expanded={showLinks} onClick={() => setShowLinks(value => !value)}>
+                {showLinks ? "收起关系图" : "工单关系图"}
+              </Button>
+            )}
             {canWrite && users.length ? (
               <Select
                 size="small"
@@ -310,6 +354,7 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
               />
             ) : null}
           </Space>
+          {canReadLinks && showLinks && <TicketLinks ticketId={ticketId} disabled={saving} onOpen={visit} />}
           {hasPermission("label:read") ? (
             <div className="mt-3">
               <div className="mb-2">标签</div>
@@ -414,7 +459,8 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
             </Form>
           ) : null}
           {canComment ? (
-            <Form form={commentForm} layout="vertical" onFinish={submitComment} className="mt-3">
+            <Form form={commentForm} layout="vertical" onFinish={submitComment} initialValues={{ content: draft }} className="mt-3">
+              {viewerId && <QuickReplies viewerId={viewerId} disabled={saving} onInsert={insertReply} />}
               <Form.Item
                 name="content"
                 label="留言"
@@ -423,7 +469,7 @@ const TicketPanel: FC<Props> = ({ ticketId, mine, onClose, onChanged }) => {
                   { required: true, whitespace: true, message: "请填写留言" },
                   { max: 1024, message: "留言不超过 1024 个字符" }
                 ]}>
-                <Input.TextArea rows={3} maxLength={1024} placeholder="补充说明" />
+                <Input.TextArea disabled={saving} rows={3} maxLength={1024} placeholder="补充说明" />
               </Form.Item>
               <Button htmlType="submit" loading={saving}>
                 发送留言
