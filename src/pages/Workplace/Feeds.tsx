@@ -5,10 +5,11 @@ import { TICKET_PRIORITY, formatDueInSeconds, listMyTickets, ticketOverdue } fro
 import { getUserState } from "@/api/session";
 import TicketStatusTag from "@/components/TicketStatusTag";
 import { LoadingMark } from "@/components/LoadingRing";
-import { Button, Col, Empty, Modal, Row, Space, Tag, Timeline, message } from "antd";
+import { Button, Empty, Modal, Space, Tag, Timeline, message } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import type { PanelKey } from "./useHomeLayout";
 import styles from "./index.module.css";
 
 const NOTICE_CATEGORY: Record<string, string> = {
@@ -105,7 +106,7 @@ function PanelBody({ ready, children }: { ready: boolean; children: ReactNode })
   );
 }
 
-const Feeds = () => {
+const Feeds = ({ visible, entries }: { visible: PanelKey[]; entries: ReactNode }) => {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [announcements, setAnnouncements] = useState<any[]>([]);
@@ -229,203 +230,209 @@ const Feeds = () => {
   const visibleAnnouncements = announcements.slice(0, 6);
   const openTicketRows = tickets.filter(item => item.status !== "closed").slice(0, 6);
 
+  const panels: Record<PanelKey, ReactNode> = {
+    entries: (
+      <section key="entries" className={"admin-card " + styles.shortcuts}>
+        {entries}
+      </section>
+    ),
+    todos: (
+      <Panel
+        key="todos"
+        id="workplace-todos"
+        title="待办"
+        extra={
+          <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
+            消息中心
+          </Button>
+        }>
+        <PanelBody ready={todosReady}>
+          <Feed
+            items={todos}
+            empty={<Empty description="没有待办。分派给你的工单会记在这里。" />}
+            render={item => (
+              <>
+                <div className={styles.feedMain}>
+                  <div className={styles.feedTitle}>
+                    {item.pinned ? <Tag color="blue">置顶</Tag> : null}
+                    {item.title}
+                  </div>
+                  <Bits bits={[NOTICE_CATEGORY[item.category] || item.category, formatTime(item.created_at), snippet(item.content, 48)]} />
+                </div>
+                <div className={styles.feedActions}>
+                  {item.link_path ? (
+                    <Button type="link" size="small" onClick={() => openInternal(item.link_path)}>
+                      打开
+                    </Button>
+                  ) : null}
+                  <Button type="link" size="small" loading={acting === `${item.id}:done`} onClick={() => finishTodo(String(item.id), "done")}>
+                    办结
+                  </Button>
+                  <Button type="link" size="small" loading={acting === `${item.id}:dismissed`} onClick={() => finishTodo(String(item.id), "dismissed")}>
+                    忽略
+                  </Button>
+                </div>
+              </>
+            )}
+          />
+        </PanelBody>
+      </Panel>
+    ),
+    inbox: (
+      <Panel
+        key="inbox"
+        id="workplace-inbox"
+        title="未读消息"
+        extra={
+          <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
+            全部
+          </Button>
+        }>
+        <PanelBody ready={inboxReady}>
+          <Feed
+            items={inbox}
+            empty={<Empty description="没有未读消息。" />}
+            render={item => (
+              <>
+                <div className={styles.feedMain}>
+                  <div className={styles.feedTitle}>{item.title}</div>
+                  <Bits bits={[NOTICE_CATEGORY[item.category] || item.category, formatTime(item.created_at), snippet(item.content, 42)]} />
+                </div>
+                <div className={styles.feedActions}>
+                  <Button type="link" size="small" onClick={() => openNotice(item)}>
+                    {item.link_path ? "查看" : "标为已读"}
+                  </Button>
+                </div>
+              </>
+            )}
+          />
+        </PanelBody>
+      </Panel>
+    ),
+    tickets: (
+      <Panel
+        key="tickets"
+        id="workplace-tickets"
+        title="未关闭工单"
+        extra={
+          <Button type="link" size="small" onClick={() => navigate("/mytickets")}>
+            我的工单
+          </Button>
+        }>
+        <PanelBody ready={ticketsReady}>
+          <Feed
+            items={openTicketRows}
+            empty={
+              <Empty description="没有未关闭的工单。">
+                <Button type="primary" onClick={() => navigate("/mytickets")}>
+                  提交工单
+                </Button>
+              </Empty>
+            }
+            render={item => {
+              const mine = String(item.creator_id) === viewerId;
+              const due = dueLabel(item);
+              return (
+                <>
+                  <div className={styles.feedMain}>
+                    <div className={styles.feedTitle}>{item.title}</div>
+                    <Space size={6} wrap>
+                      <TicketStatusTag status={item.status} />
+                      <Tag>{TICKET_PRIORITY[item.priority] || "普通"}</Tag>
+                      <span>{mine ? "我提交的" : "分派给我"}</span>
+                      {due ? <span>{due}</span> : null}
+                    </Space>
+                  </div>
+                  <div className={styles.feedActions}>
+                    <Button type="link" size="small" onClick={() => navigate("/mytickets")}>
+                      处理
+                    </Button>
+                  </div>
+                </>
+              );
+            }}
+          />
+        </PanelBody>
+      </Panel>
+    ),
+    announcements: (
+      <Panel
+        key="announcements"
+        id="workplace-announcements"
+        title="公告"
+        extra={
+          announcementTotal > visibleAnnouncements.length ? (
+            <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
+              还有 {announcementTotal - visibleAnnouncements.length} 条
+            </Button>
+          ) : (
+            <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
+              消息中心
+            </Button>
+          )
+        }>
+        <PanelBody ready={announcementsReady}>
+          <Feed
+            items={visibleAnnouncements}
+            empty={<Empty description="暂无公告" />}
+            render={item => (
+              <>
+                <div className={styles.feedMain}>
+                  <div className={styles.feedTitle}>
+                    {item.level === "required" ? <Tag color="red">必须确认</Tag> : null}
+                    {item.title} {item.read ? null : <Tag color="blue">未读</Tag>}
+                  </div>
+                  <Bits bits={[formatTime(item.published_at), snippet(item.content, 42)]} />
+                </div>
+                <div className={styles.feedActions}>
+                  <Button type="link" size="small" onClick={() => openAnnouncement(item)}>
+                    查看
+                  </Button>
+                </div>
+              </>
+            )}
+          />
+        </PanelBody>
+      </Panel>
+    ),
+    changelog: (
+      <Panel
+        key="changelog"
+        id="workplace-changelog"
+        title="最近变更"
+        extra={
+          <Button type="link" size="small" onClick={() => navigate("/about")}>
+            关于
+          </Button>
+        }>
+        <PanelBody ready={changelogsReady}>
+          {changelogs.length === 0 ? (
+            <Empty description="还没有已发布的变更。" />
+          ) : (
+            <Timeline
+              items={changelogs.map(item => ({
+                color: "blue",
+                children: (
+                  <div>
+                    <div className={styles.changeTitle}>
+                      <Tag color="blue">{item.version}</Tag>
+                      {item.title}
+                    </div>
+                    <div className={styles.meta}>{formatTime(item.published_at)}</div>
+                    {item.body ? <div className={styles.clamp}>{item.body}</div> : null}
+                  </div>
+                )
+              }))}
+            />
+          )}
+        </PanelBody>
+      </Panel>
+    )
+  };
+
   return (
     <>
-      <Row gutter={[12, 12]} className={styles.block}>
-        <Col xs={24} lg={14}>
-          <Panel
-            id="workplace-todos"
-            title="待办"
-            extra={
-              <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
-                消息中心
-              </Button>
-            }>
-            <PanelBody ready={todosReady}>
-              <Feed
-                items={todos}
-                empty={<Empty description="没有待办。分派给你的工单会记在这里。" />}
-                render={item => (
-                  <>
-                    <div className={styles.feedMain}>
-                      <div className={styles.feedTitle}>
-                        {item.pinned ? <Tag color="blue">置顶</Tag> : null}
-                        {item.title}
-                      </div>
-                      <Bits bits={[NOTICE_CATEGORY[item.category] || item.category, formatTime(item.created_at), snippet(item.content, 48)]} />
-                    </div>
-                    <div className={styles.feedActions}>
-                      {item.link_path ? (
-                        <Button type="link" size="small" onClick={() => openInternal(item.link_path)}>
-                          打开
-                        </Button>
-                      ) : null}
-                      <Button type="link" size="small" loading={acting === `${item.id}:done`} onClick={() => finishTodo(String(item.id), "done")}>
-                        办结
-                      </Button>
-                      <Button type="link" size="small" loading={acting === `${item.id}:dismissed`} onClick={() => finishTodo(String(item.id), "dismissed")}>
-                        忽略
-                      </Button>
-                    </div>
-                  </>
-                )}
-              />
-            </PanelBody>
-          </Panel>
-        </Col>
-        <Col xs={24} lg={10}>
-          <Panel
-            id="workplace-inbox"
-            title="未读消息"
-            extra={
-              <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
-                全部
-              </Button>
-            }>
-            <PanelBody ready={inboxReady}>
-              <Feed
-                items={inbox}
-                empty={<Empty description="没有未读消息。" />}
-                render={item => (
-                  <>
-                    <div className={styles.feedMain}>
-                      <div className={styles.feedTitle}>{item.title}</div>
-                      <Bits bits={[NOTICE_CATEGORY[item.category] || item.category, formatTime(item.created_at), snippet(item.content, 42)]} />
-                    </div>
-                    <div className={styles.feedActions}>
-                      <Button type="link" size="small" onClick={() => openNotice(item)}>
-                        {item.link_path ? "查看" : "标为已读"}
-                      </Button>
-                    </div>
-                  </>
-                )}
-              />
-            </PanelBody>
-          </Panel>
-        </Col>
-      </Row>
-
-      <Row gutter={[12, 12]} className={styles.block}>
-        <Col xs={24} lg={14}>
-          <Panel
-            id="workplace-tickets"
-            title="未关闭工单"
-            extra={
-              <Button type="link" size="small" onClick={() => navigate("/mytickets")}>
-                我的工单
-              </Button>
-            }>
-            <PanelBody ready={ticketsReady}>
-              <Feed
-                items={openTicketRows}
-                empty={
-                  <Empty description="没有未关闭的工单。">
-                    <Button type="primary" onClick={() => navigate("/mytickets")}>
-                      提交工单
-                    </Button>
-                  </Empty>
-                }
-                render={item => {
-                  const mine = String(item.creator_id) === viewerId;
-                  const due = dueLabel(item);
-                  return (
-                    <>
-                      <div className={styles.feedMain}>
-                        <div className={styles.feedTitle}>{item.title}</div>
-                        <Space size={6} wrap>
-                          <TicketStatusTag status={item.status} />
-                          <Tag>{TICKET_PRIORITY[item.priority] || "普通"}</Tag>
-                          <span>{mine ? "我提交的" : "分派给我"}</span>
-                          {due ? <span>{due}</span> : null}
-                        </Space>
-                      </div>
-                      <div className={styles.feedActions}>
-                        <Button type="link" size="small" onClick={() => navigate("/mytickets")}>
-                          处理
-                        </Button>
-                      </div>
-                    </>
-                  );
-                }}
-              />
-            </PanelBody>
-          </Panel>
-        </Col>
-        <Col xs={24} lg={10}>
-          <Panel
-            id="workplace-announcements"
-            title="公告"
-            extra={
-              announcementTotal > visibleAnnouncements.length ? (
-                <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
-                  还有 {announcementTotal - visibleAnnouncements.length} 条
-                </Button>
-              ) : (
-                <Button type="link" size="small" onClick={() => navigate("/account?tab=MessageCenter")}>
-                  消息中心
-                </Button>
-              )
-            }>
-            <PanelBody ready={announcementsReady}>
-              <Feed
-                items={visibleAnnouncements}
-                empty={<Empty description="暂无公告" />}
-                render={item => (
-                  <>
-                    <div className={styles.feedMain}>
-                      <div className={styles.feedTitle}>
-                        {item.level === "required" ? <Tag color="red">必须确认</Tag> : null}
-                        {item.title} {item.read ? null : <Tag color="blue">未读</Tag>}
-                      </div>
-                      <Bits bits={[formatTime(item.published_at), snippet(item.content, 42)]} />
-                    </div>
-                    <div className={styles.feedActions}>
-                      <Button type="link" size="small" onClick={() => openAnnouncement(item)}>
-                        查看
-                      </Button>
-                    </div>
-                  </>
-                )}
-              />
-            </PanelBody>
-          </Panel>
-        </Col>
-      </Row>
-
-      <Row gutter={[12, 12]} className={styles.block}>
-        <Col xs={24} lg={12}>
-          <Panel
-            id="workplace-changelog"
-            title="最近变更"
-            extra={
-              <Button type="link" size="small" onClick={() => navigate("/about")}>
-                关于
-              </Button>
-            }>
-            <PanelBody ready={changelogsReady}>
-              {changelogs.length === 0 ? (
-                <Empty description="还没有已发布的变更。" />
-              ) : (
-                <Timeline
-                  items={changelogs.map(item => ({
-                    color: "blue",
-                    children: (
-                      <div>
-                        <div className={styles.changeTitle}>
-                          <Tag color="blue">{item.version}</Tag>
-                          {item.title}
-                        </div>
-                        <div className={styles.meta}>{formatTime(item.published_at)}</div>
-                        {item.body ? <div className={styles.clamp}>{item.body}</div> : null}
-                      </div>
-                    )
-                  }))}
-                />
-              )}
-            </PanelBody>
-          </Panel>
-        </Col>
-      </Row>
+      <div className={styles.block}>{visible.map(key => panels[key])}</div>
 
       <Modal
         open={Boolean(activeAnnouncement)}
@@ -435,7 +442,7 @@ const Feeds = () => {
         onOk={closeAnnouncement}
         onCancel={closeAnnouncement}
         destroyOnHidden>
-        <div className="whitespace-pre-wrap">{activeAnnouncement?.content || ""}</div>
+        <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{activeAnnouncement?.content || ""}</div>
       </Modal>
     </>
   );

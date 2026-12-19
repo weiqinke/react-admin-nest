@@ -5,6 +5,7 @@ import { Avatar, Button, Space, Tag } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import Feeds from "./Feeds";
+import { useHomeLayout } from "./useHomeLayout";
 import styles from "./index.module.css";
 
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
@@ -57,6 +58,7 @@ function readStoredRoles() {
 }
 
 const Workplace = () => {
+  const { visible, editor } = useHomeLayout();
   const navigate = useNavigate();
   const [profile, setProfile] = useState<ProfileCard>({
     nick: localStorage.getItem("nick") || "",
@@ -132,17 +134,22 @@ const Workplace = () => {
             </div>
           </div>
           <div className={styles.dateLabel}>{dateLabel}</div>
-        </div>
-        <div className={styles.entries}>
-          {entries.map(item => (
-            <button key={item.path} type="button" className={styles.entry} onClick={() => navigate(item.path)}>
-              <span className={styles.entryTitle}>{item.title}</span>
-              <span className={styles.entryDesc}>{item.desc}</span>
-            </button>
-          ))}
+          {editor}
         </div>
       </div>
-      <Feeds />
+      <Feeds
+        visible={visible}
+        entries={
+          <div className={styles.entries}>
+            {entries.map(item => (
+              <button key={item.path} type="button" className={styles.entry} onClick={() => navigate(item.path)}>
+                <span className={styles.entryTitle}>{item.title}</span>
+                <span className={styles.entryDesc}>{item.desc}</span>
+              </button>
+            ))}
+          </div>
+        }
+      />
     </div>
   );
 };
