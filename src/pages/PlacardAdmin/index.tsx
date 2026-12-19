@@ -1,6 +1,9 @@
+import AnnouncementPreview from "@/components/AnnouncementPreview";
 import { PlacardEditModal } from "@/components/Modals";
 import {
+  createAnnouncementPreviewToken,
   deleteAnnouncement,
+  hasPermission,
   listAnnouncementReads,
   listAnnouncements,
   nudgeAnnouncement,
@@ -12,7 +15,7 @@ import { exportAnnouncementReadsCsv } from "@/api/impexp";
 import { ExclamationCircleOutlined } from "@ant-design/icons";
 import PageIntroduction from "@/components/PageIntroduction";
 import LabelBind from "@/components/LabelBind";
-import { Button, Drawer, Input, Modal, Radio, Space, Table, Tag, message } from "antd";
+import { Alert, Button, Drawer, Input, Modal, Radio, Space, Table, Tag, Typography, message } from "antd";
 import dayjs from "dayjs";
 import { FC, useEffect, useState } from "react";
 
@@ -36,12 +39,16 @@ const PlacardAdmin: FC = () => {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [placard, setPlacard] = useState<any>();
+  const [preview, setPreview] = useState<any>(null);
   const [readsFor, setReadsFor] = useState<any>();
   const [readFlag, setReadFlag] = useState("1");
   const [username, setUsername] = useState("");
   const [reads, setReads] = useState<any>({ list: [], total: 0, read_count: 0, unread_count: 0 });
   const [labelFor, setLabelFor] = useState<any>(null);
   const [exporting, setExporting] = useState(false);
+  const [shareState, setShareState] = useState<{ title: string; url: string; expiresAt: string } | null>(null);
+  const [sharingId, setSharingId] = useState("");
+  const canWrite = hasPermission("announcement:write") || hasPermission("*");
 
   const findAllPlacards = (nextPage = page) => {
     listAnnouncements({ page: nextPage, page_size: 20 })
@@ -79,6 +86,38 @@ const PlacardAdmin: FC = () => {
     });
   };
 
+  const createShareLink = async (row: any) => {
+    const id = String(row.id);
+    setSharingId(id);
+    try {
+      const res = await createAnnouncementPreviewToken(id);
+      const data = res.data?.data || {};
+      const token = String(data.token || "");
+      if (!token) {
+        message.error("未返回有效的预览令牌");
+        return;
+      }
+      const url = `${window.location.origin}/announcement/preview?token=${encodeURIComponent(token)}`;
+      setShareState({
+        title: row.title || "未命名公告",
+        url,
+        expiresAt: String(data.expires_at || "")
+      });
+    } finally {
+      setSharingId("");
+    }
+  };
+
+  const copyShareUrl = async () => {
+    if (!shareState?.url) return;
+    try {
+      await navigator.clipboard.writeText(shareState.url);
+      message.success("已复制分享链接");
+    } catch {
+      message.info("请手动复制下方链接");
+    }
+  };
+
   const columns: any = [
     { title: "标题", dataIndex: "title" },
     { title: "内容", dataIndex: "content", ellipsis: true },
@@ -109,9 +148,17 @@ const PlacardAdmin: FC = () => {
     },
     {
       title: "操作",
-      width: 320,
+      width: 360,
       render: (row: any) => (
         <Space wrap>
+          <Button type="link" size="small" onClick={() => setPreview(row)}>
+            预览
+          </Button>
+          {canWrite ? (
+            <Button type="link" size="small" loading={sharingId === String(row.id)} onClick={() => createShareLink(row)}>
+              分享预览
+            </Button>
+          ) : null}
           {row.status === "draft" && (
             <Button type="link" size="small" onClick={() => confirmAction("是否发布该公告？", () => publishAnnouncement(row.id))}>
               发布
@@ -219,6 +266,7 @@ const PlacardAdmin: FC = () => {
           }}
         />
       </div>
+      {preview && <AnnouncementPreview draft={preview} onClose={() => setPreview(null)} />}
       {placard && (
         <PlacardEditModal
           key={placard.id || "new"}
@@ -279,6 +327,41 @@ const PlacardAdmin: FC = () => {
       </Drawer>
       <Modal open={Boolean(labelFor)} title={`标签：${labelFor?.title || ""}`} footer={null} destroyOnHidden onCancel={() => setLabelFor(null)}>
         {labelFor ? <LabelBind targetType="announcement" targetId={String(labelFor.id)} /> : null}
+      </Modal>
+      <Modal
+        open={Boolean(shareState)}
+        title={shareState ? `只读分享预览：${shareState.title}` : "只读分享预览"}
+        footer={
+          <Space>
+            <Button onClick={() => setShareState(null)}>关闭</Button>
+            <Button onClick={copyShareUrl}>复制链接</Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                if (shareState?.url) window.open(shareState.url, "_blank", "noopener,noreferrer");
+              }}>
+              新窗口打开
+            </Button>
+          </Space>
+        }
+        destroyOnHidden
+        onCancel={() => setShareState(null)}>
+        {shareState ? (
+          <Space direction="vertical" className="w-full" size={12}>
+            <Alert
+              type="info"
+              showIcon
+              title={
+                shareState.expiresAt
+                  ? `链接有效期至 ${formatTime(shareState.expiresAt)}（默认 15 分钟），无需登录即可只读查看正文。`
+                  : "该链接限时有效，无需登录即可只读查看正文。"
+              }
+            />
+            <Typography.Paragraph copyable className="mb-0 rounded bg-black/[0.03] p-3 break-all">
+              {shareState.url}
+            </Typography.Paragraph>
+          </Space>
+        ) : null}
       </Modal>
     </div>
   );

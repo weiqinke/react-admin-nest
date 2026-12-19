@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { NOTIFY_CHANNEL_LABELS, NOTIFY_EVENT_LABELS, getNotifyPrefs, getNotifyPrefsCatalog, getPreferences, putNotifyPrefs, putPreferences } from "@/api/ops";
 import { Button, Divider, Form, Input, Select, Space, Switch, Table, message } from "antd";
 import React, { useEffect, useMemo, useState } from "react";
@@ -58,7 +59,6 @@ const NotificationPage: React.FC = function () {
             theme: data.theme || undefined,
             locale: data.locale || undefined,
             timezone: data.timezone || undefined,
-            home_layout: data.home_layout || undefined,
             sidebar_collapsed: data.sidebar_collapsed === true || data.sidebar_collapsed === "true"
           });
         })
@@ -133,7 +133,6 @@ const NotificationPage: React.FC = function () {
         theme: values.theme || "",
         locale: values.locale || "",
         timezone: values.timezone || "",
-        home_layout: values.home_layout || "",
         sidebar_collapsed: Boolean(values.sidebar_collapsed)
       });
       message.success("偏好已保存");
@@ -231,8 +230,8 @@ const NotificationPage: React.FC = function () {
         <Form.Item name="timezone" label="时区">
           <Input placeholder="例如 Asia/Shanghai" />
         </Form.Item>
-        <Form.Item name="home_layout" label="首页布局">
-          <Input placeholder="可选" />
+        <Form.Item label="首页布局">
+          <Link to="/workplace">前往工作台自定义布局</Link>
         </Form.Item>
         <Form.Item name="sidebar_collapsed" label="侧栏默认收起" valuePropName="checked">
           <Switch />

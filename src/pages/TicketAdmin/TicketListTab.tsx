@@ -12,13 +12,18 @@ import {
   toDeptTree
 } from "@/api/platform";
 import { findUserOptions } from "@/api/user";
+import ColumnSettings from "@/components/ColumnSettings";
+import SavedFilterBar from "@/components/SavedFilterBar";
 import TicketPanel from "@/components/TicketPanel";
 import TicketStatusTag from "@/components/TicketStatusTag";
+import useColumnSettings from "@/hooks/useColumnSettings";
 import { Alert, Button, DatePicker, Form, Input, Modal, Select, Space, Table, Tag, TreeSelect, message } from "antd";
 import dayjs from "dayjs";
-import { FC, useEffect, useState } from "react";
+import { FC, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
 const TicketListTab: FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [list, setList] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -37,27 +42,54 @@ const TicketListTab: FC = () => {
   const [batchForm] = Form.useForm();
   const canWrite = hasPermission("ticket:write");
 
-  const query = (nextPage = page) => ({
-    page: nextPage,
-    page_size: 20,
-    keyword: keyword.trim() || undefined,
-    status,
-    priority,
-    overdue
-  });
-
-  const load = (nextPage = page) => {
-    setLoading(true);
-    listTickets(query(nextPage))
-      .then(res => {
-        setList(res.data?.data?.list || []);
-        setTotal(res.data?.data?.total || 0);
-        setDataScope(res.data?.data?.data_scope || "");
-        setPage(nextPage);
+  const load = useCallback(
+    (nextPage = page, override?: { keyword?: string; status?: string; priority?: string; overdue?: string }) => {
+      setLoading(true);
+      const kw = override && "keyword" in override ? override.keyword || "" : keyword;
+      const st = override && "status" in override ? override.status : status;
+      const prio = override && "priority" in override ? override.priority : priority;
+      const ov = override && "overdue" in override ? override.overdue : overdue;
+      listTickets({
+        page: nextPage,
+        page_size: 20,
+        keyword: kw.trim() || undefined,
+        status: st,
+        priority: prio,
+        overdue: ov
       })
-      .catch(() => setList([]))
-      .finally(() => setLoading(false));
-  };
+        .then(res => {
+          setList(res.data?.data?.list || []);
+          setTotal(res.data?.data?.total || 0);
+          setDataScope(res.data?.data?.data_scope || "");
+          setPage(nextPage);
+        })
+        .catch(() => setList([]))
+        .finally(() => setLoading(false));
+    },
+    [page, keyword, status, priority, overdue]
+  );
+
+  const applySavedFilter = useCallback(
+    (saved: Record<string, any>) => {
+      const next = {
+        keyword: saved.keyword ? String(saved.keyword) : "",
+        status: saved.status ? String(saved.status) : undefined,
+        priority: saved.priority ? String(saved.priority) : undefined,
+        overdue: saved.overdue ? String(saved.overdue) : undefined
+      };
+      setKeyword(next.keyword);
+      setStatus(next.status);
+      setPriority(next.priority);
+      setOverdue(next.overdue);
+      load(1, next);
+    },
+    [load]
+  );
+
+  useEffect(() => {
+    const linkedId = searchParams.get("id");
+    if (linkedId) setCurrent(linkedId);
+  }, [searchParams]);
 
   useEffect(() => {
     load(1);
@@ -117,57 +149,68 @@ const TicketListTab: FC = () => {
 
   const batchTitle = batchAction === "assign" ? "批量分派" : batchAction === "close" ? "批量关闭" : batchAction === "due" ? "批量改截止时间" : "批量改优先级";
 
-  const columns: any = [
-    { title: "标题", dataIndex: "title", ellipsis: true },
-    {
-      title: "优先级",
-      dataIndex: "priority",
-      width: 90,
-      render: (value: string) => TICKET_PRIORITY[value] || value
-    },
-    {
-      title: "状态",
-      dataIndex: "status",
-      width: 100,
-      render: (value: string) => <TicketStatusTag status={value} />
-    },
-    {
-      title: "截止",
-      dataIndex: "due_at",
-      width: 220,
-      responsive: ["lg"],
-      render: (value: string, row: any) => {
-        if (!value) return "—";
-        const dueIn = formatDueInSeconds(row.due_in_seconds);
-        return (
-          <span>
-            {dayjs(value).format("YYYY-MM-DD HH:mm")}
-            {ticketOverdue(row) ? (
-              <Tag color="red" className="ml-1">
-                已过期
-              </Tag>
-            ) : dueIn ? (
-              <Tag className="ml-1">{dueIn}</Tag>
-            ) : null}
-          </span>
-        );
+  const baseColumns: any[] = useMemo(
+    () => [
+      { title: "标题", dataIndex: "title", ellipsis: true },
+      {
+        title: "优先级",
+        dataIndex: "priority",
+        width: 90,
+        render: (value: string) => TICKET_PRIORITY[value] || value
+      },
+      {
+        title: "状态",
+        dataIndex: "status",
+        width: 100,
+        render: (value: string) => <TicketStatusTag status={value} />
+      },
+      {
+        title: "截止",
+        dataIndex: "due_at",
+        width: 220,
+        responsive: ["lg"],
+        render: (value: string, row: any) => {
+          if (!value) return "—";
+          const dueIn = formatDueInSeconds(row.due_in_seconds);
+          return (
+            <span>
+              {dayjs(value).format("YYYY-MM-DD HH:mm")}
+              {ticketOverdue(row) ? (
+                <Tag color="red" className="ml-1">
+                  已过期
+                </Tag>
+              ) : dueIn ? (
+                <Tag className="ml-1">{dueIn}</Tag>
+              ) : null}
+            </span>
+          );
+        }
+      },
+      { title: "更新时间", dataIndex: "updated_at", responsive: ["xl"], width: 180 },
+      {
+        title: "操作",
+        key: "actions",
+        width: 90,
+        render: (row: any) => (
+          <Button size="small" type="primary" onClick={() => setCurrent(String(row.id))}>
+            处理
+          </Button>
+        )
       }
-    },
-    { title: "更新时间", dataIndex: "updated_at", responsive: ["xl"], width: 180 },
-    {
-      title: "操作",
-      width: 90,
-      render: (row: any) => (
-        <Button size="small" type="primary" onClick={() => setCurrent(String(row.id))}>
-          处理
-        </Button>
-      )
-    }
-  ];
+    ],
+    []
+  );
+
+  const columnSettings = useColumnSettings("ticket_admin", baseColumns, { lockedKeys: ["actions"] });
 
   return (
     <>
       {dataScope ? <Alert className="mb-3" type="info" showIcon title={`当前数据范围：${dataScopeLabel(dataScope)}`} /> : null}
+      <SavedFilterBar
+        resource="ticket"
+        getCurrentQuery={() => ({ keyword: keyword.trim() || undefined, status, priority, overdue })}
+        onApply={applySavedFilter}
+      />
       <div className="admin-toolbar">
         <Input allowClear placeholder="标题包含" style={{ width: 180 }} value={keyword} onChange={e => setKeyword(e.target.value)} onPressEnter={() => load(1)} />
         <Select
@@ -197,6 +240,14 @@ const TicketListTab: FC = () => {
         <Button type="primary" onClick={() => load(1)}>
           查询
         </Button>
+        <ColumnSettings
+          items={columnSettings.items}
+          visibleCount={columnSettings.visibleCount}
+          isCustomized={columnSettings.isCustomized}
+          onToggle={columnSettings.toggleColumn}
+          onMove={columnSettings.moveColumn}
+          onReset={columnSettings.resetColumns}
+        />
         {canWrite && selectedKeys.length ? (
           <Space wrap>
             <Button onClick={() => openBatch("assign")}>批量分派</Button>
@@ -211,7 +262,7 @@ const TicketListTab: FC = () => {
       <Table
         rowKey="id"
         loading={loading}
-        columns={columns}
+        columns={columnSettings.columns}
         dataSource={list}
         scroll={{ x: 900 }}
         locale={{ emptyText: loading ? "加载中…" : "暂无工单" }}
@@ -225,7 +276,20 @@ const TicketListTab: FC = () => {
             : undefined
         }
       />
-      {current ? <TicketPanel ticketId={current} onClose={() => setCurrent("")} onChanged={() => load()} /> : null}
+      {current ? (
+        <TicketPanel
+          ticketId={current}
+          onClose={() => {
+            setCurrent("");
+            if (searchParams.get("id")) {
+              const next = new URLSearchParams(searchParams);
+              next.delete("id");
+              setSearchParams(next, { replace: true });
+            }
+          }}
+          onChanged={() => load()}
+        />
+      ) : null}
       <Modal open={batchOpen} title={batchTitle} onOk={() => batchForm.submit()} onCancel={() => setBatchOpen(false)} destroyOnHidden>
         <Form form={batchForm} layout="vertical" onFinish={submitBatch}>
           {batchAction === "assign" ? (

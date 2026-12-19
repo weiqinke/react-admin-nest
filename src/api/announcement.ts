@@ -28,6 +28,13 @@ export const listAnnouncementReads = (id: string, query: Record<string, any> = {
 /** 向未读受众催办，同公告 24h 去重。data: { sent } */
 export const nudgeAnnouncement = (id: string) => request(`/api/announcements/${enc(id)}/nudge`, "POST", {});
 
+/** 生成限时只读分享令牌（默认 15 分钟）。需要 announcement:write。data: { token, expires_at } */
+export const createAnnouncementPreviewToken = (id: string) => request(`/api/announcements/${enc(id)}/preview-token`, "POST", {});
+
+/** 公开接口：通过预览令牌读取公告只读正文。 */
+export const getAnnouncementPreviewByToken = (token: string, signal?: AbortSignal) =>
+  request("/api/announcements/preview", "GET", { token }, { signal, skipErrorMessage: true });
+
 /** 预估受众人数。data: { estimated_users } */
 export const estimateAnnouncementAudience = (payload: { target_depts?: string[]; target_roles?: string[] }) =>
   request("/api/announcements/audience-estimate", "POST", payload);
@@ -39,7 +46,7 @@ export const listMyAnnouncements = (query: Record<string, any> = {}) => {
 
 export const markAnnouncementRead = (id: string) => request(`/api/me/announcements/${enc(id)}/read`, "PUT", {});
 
-export const markAnnouncementsRead = (ids: string[]) => request("/api/me/announcements/read", "PUT", { ids });
+export const markAnnouncementsRead = (ids: string[]) => request(`/api/me/announcements/read`, "PUT", { ids });
 
 export const markAllAnnouncementsRead = (type?: string) => request("/api/me/announcements/read-all", "PUT", {}, type ? { params: { type } } : {});
 

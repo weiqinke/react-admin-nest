@@ -1,8 +1,12 @@
+import { hasPermission } from "@/api/announcement";
 import { getHomeSummary } from "@/api/platform";
 import DashboardPanel from "@/components/DashboardPanel";
 import LoginLog from "@/components/LoginLog";
 import SystemInfo from "@/components/SystemInfo";
-import { Alert, Col, Row, Statistic } from "antd";
+import { Col, Row, Statistic } from "antd";
+import SecurityTraffic from "./SecurityTraffic";
+import ServiceHealth from "./ServiceHealth";
+import SlowRequests from "./SlowRequests";
 import { FC, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -31,7 +35,6 @@ const Workbench: FC = () => {
 
   return (
     <div className="admin-page">
-      <Alert className="mb-3" type="info" showIcon title="这里只看汇总数字、访问趋势和登录记录。" />
       <Row gutter={[12, 12]} className="mb-3">
         <Col xs={12} md={6}>
           <div className="cursor-pointer rounded-md bg-white p-4" onClick={() => navigate("/account")}>
@@ -54,6 +57,13 @@ const Workbench: FC = () => {
           </div>
         </Col>
       </Row>
+      {(hasPermission("stats:read") || hasPermission("*")) && (
+        <>
+          <ServiceHealth />
+          <SlowRequests />
+          <SecurityTraffic />
+        </>
+      )}
       <DashboardPanel />
       <div style={{ marginTop: 12 }}>
         <SystemInfo />

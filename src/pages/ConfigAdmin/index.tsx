@@ -5,6 +5,7 @@ import PageIntroduction from "@/components/PageIntroduction";
 import { Button, Drawer, Form, Input, Modal, Select, Space, Switch, Table, Tabs, Tag, message } from "antd";
 import { FC, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import IdempotencyTab from "./IdempotencyTab";
 
 const infos = [{ title: "系统管理" }, { title: "系统参数" }];
 
@@ -24,8 +25,8 @@ const ConfigAdmin: FC = () => {
   const [form] = Form.useForm();
   const [testForm] = Form.useForm();
   const [saving, setSaving] = useState(false);
-  const canWrite = hasPermission("config:write");
-  const canRead = hasPermission("config:read");
+  const canWrite = hasPermission("config:write") || hasPermission("*");
+  const canRead = hasPermission("config:read") || hasPermission("*");
   const navigate = useNavigate();
 
   const load = (opts?: { keyword?: string; group?: string | undefined }) => {
@@ -300,6 +301,11 @@ const ConfigAdmin: FC = () => {
                         <Table rowKey="id" columns={dispatchColumns} dataSource={dispatches} pagination={false} scroll={{ x: 720 }} />
                       </>
                     )
+                  },
+                  {
+                    key: "idempotency",
+                    label: "幂等记录",
+                    children: <IdempotencyTab />
                   }
                 ]
               : [])

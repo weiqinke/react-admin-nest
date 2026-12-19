@@ -96,7 +96,7 @@ const AnnouncementGate: FC = () => {
         onOk={confirmRequired}
         onCancel={leave}
         width={640}>
-        <div className="max-h-[360px] overflow-auto whitespace-pre-wrap">{current?.content}</div>
+        <div className="max-h-[360px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{current?.content}</div>
         <Checkbox className="mt-4" checked={agreed} onChange={event => setAgreed(event.target.checked)}>
           我已阅读上述内容
         </Checkbox>
@@ -111,7 +111,7 @@ const AnnouncementGate: FC = () => {
         cancelButtonProps={{ style: { display: "none" } }}
         onOk={confirmNormal}
         width={600}>
-        <div className="max-h-[360px] overflow-auto whitespace-pre-wrap">{normal?.content}</div>
+        <div className="max-h-[360px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{normal?.content}</div>
       </Modal>
     </>
   );

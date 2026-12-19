@@ -145,7 +145,7 @@ export function canAccessMenuPath(pathname: string) {
 }
 
 function isPublicPath(path: string) {
-  return path === "/login" || path === "/invite" || path.startsWith("/password/") || path.startsWith("/oauth/");
+  return path === "/login" || path === "/invite" || path === "/announcement/preview" || path.startsWith("/password/") || path.startsWith("/oauth/");
 }
 
 export function pageTagName(pathname: string, miss = false) {

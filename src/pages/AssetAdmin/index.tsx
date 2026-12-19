@@ -3,9 +3,15 @@ import { listDictOptions } from "@/api/dict";
 import { listLabelOptions } from "@/api/label";
 import { createAsset, flattenDepts, listAssets, listDepts, toDeptTree, updateAsset } from "@/api/platform";
 import { findUserOptions } from "@/api/user";
+import AssetLabelPrintModal from "@/components/AssetLabelPrintModal";
+import ColumnSettings from "@/components/ColumnSettings";
 import PageIntroduction from "@/components/PageIntroduction";
+import SavedFilterBar from "@/components/SavedFilterBar";
+import useColumnSettings from "@/hooks/useColumnSettings";
+import { PrinterOutlined, QrcodeOutlined } from "@ant-design/icons";
 import { Button, Form, Input, Modal, Select, Space, Table, Tag, TreeSelect, message } from "antd";
 import { FC, useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 
 const infos = [{ title: "系统管理" }, { title: "资产台账" }];
 const pageSize = 20;
@@ -15,6 +21,7 @@ function labelIdsOf(row: any) {
 }
 
 const AssetAdmin: FC = () => {
+  const navigate = useNavigate();
   const [list, setList] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -26,6 +33,8 @@ const AssetAdmin: FC = () => {
   const [users, setUsers] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [labels, setLabels] = useState<any[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [printTargets, setPrintTargets] = useState<any[] | null>(null);
   const [filterForm] = Form.useForm();
   const canRead = hasPermission("asset:read");
   const canWrite = hasPermission("asset:write");
@@ -34,15 +43,15 @@ const AssetAdmin: FC = () => {
   const canPickLabels = hasPermission("label:read");
 
   const load = useCallback(
-    (nextPage = 1) => {
+    (nextPage = 1, override?: Record<string, any>) => {
       if (!canRead) return;
       setLoading(true);
-      const { keyword, status, department_id, category } = filterForm.getFieldsValue();
+      const { keyword, status, department_id, category } = override ?? filterForm.getFieldsValue();
       listAssets({
         page: nextPage,
         page_size: pageSize,
         keyword: String(keyword || "").trim() || undefined,
-        status,
+        status: status === "" || status === undefined || status === null ? undefined : Number(status),
         department_id: department_id || undefined,
         category: category || undefined
       })
@@ -94,20 +103,29 @@ const AssetAdmin: FC = () => {
 
   const deptTree = useMemo(() => toDeptTree(depts), [depts]);
 
-  const deptName = (id: string) => {
-    if (!id) return "—";
-    return flattenDepts(depts).find(item => String(item.id) === String(id))?.name || id;
-  };
+  const deptName = useCallback(
+    (id: string) => {
+      if (!id) return "—";
+      return flattenDepts(depts).find(item => String(item.id) === String(id))?.name || id;
+    },
+    [depts]
+  );
 
-  const keeperName = (id: string) => {
-    if (!id) return "—";
-    return users.find(item => String(item.uid || item.id) === String(id))?.username || id;
-  };
+  const keeperName = useCallback(
+    (id: string) => {
+      if (!id) return "—";
+      return users.find(item => String(item.uid || item.id) === String(id))?.username || id;
+    },
+    [users]
+  );
 
-  const categoryLabel = (value: string) => {
-    if (!value) return "—";
-    return categories.find(item => String(item.value) === String(value))?.label || value;
-  };
+  const categoryLabel = useCallback(
+    (value: string) => {
+      if (!value) return "—";
+      return categories.find(item => String(item.value) === String(value))?.label || value;
+    },
+    [categories]
+  );
 
   const save = async (values: any) => {
     setSaving(true);
@@ -134,76 +152,113 @@ const AssetAdmin: FC = () => {
     }
   };
 
-  const setStatus = async (row: any, status: 0 | 1) => {
-    try {
-      await updateAsset(String(row.id), {
-        name: row.name ?? "",
-        code: row.code ?? "",
-        category: row.category ?? "",
-        department_id: row.department_id || "",
-        keeper_user_id: row.keeper_user_id || "",
-        status,
-        remark: row.remark ?? "",
-        label_ids: labelIdsOf(row)
-      });
-      message.success(status === 1 ? "已启用" : "已停用");
-      load(page);
-    } catch {
-      // 拦截器已提示
-    }
-  };
-
-  const columns: any = [
-    { title: "名称", dataIndex: "name" },
-    { title: "编码", dataIndex: "code" },
-    { title: "分类", dataIndex: "category", render: (value: string) => categoryLabel(value) },
-    { title: "部门", dataIndex: "department_id", render: (id: string) => deptName(id) },
-    { title: "保管人", dataIndex: "keeper_user_id", render: (id: string) => keeperName(id) },
-    {
-      title: "状态",
-      dataIndex: "status",
-      width: 90,
-      render: (status: number) => (Number(status) === 1 ? <Tag color="blue">启用</Tag> : <Tag>停用</Tag>)
-    },
-    {
-      title: "标签",
-      dataIndex: "labels",
-      render: (items: any[]) => {
-        const rows = items || [];
-        if (!rows.length) return "—";
-        return (
-          <Space wrap size="small">
-            {rows.map(item => (
-              <Tag key={String(item.id)} color={item.color || undefined}>
-                {item.name}
-              </Tag>
-            ))}
-          </Space>
-        );
+  const setStatus = useCallback(
+    async (row: any, status: 0 | 1) => {
+      try {
+        await updateAsset(String(row.id), {
+          name: row.name ?? "",
+          code: row.code ?? "",
+          category: row.category ?? "",
+          department_id: row.department_id || "",
+          keeper_user_id: row.keeper_user_id || "",
+          status,
+          remark: row.remark ?? "",
+          label_ids: labelIdsOf(row)
+        });
+        message.success(status === 1 ? "已启用" : "已停用");
+        load(page);
+      } catch {
+        // 拦截器已提示
       }
     },
-    {
-      title: "操作",
-      width: 220,
-      render: (row: any) =>
-        canWrite ? (
+    [load, page]
+  );
+
+  const baseColumns: any[] = useMemo(
+    () => [
+      { title: "名称", dataIndex: "name" },
+      { title: "编码", dataIndex: "code" },
+      { title: "分类", dataIndex: "category", render: (value: string) => categoryLabel(value) },
+      { title: "部门", dataIndex: "department_id", render: (id: string) => deptName(id) },
+      { title: "保管人", dataIndex: "keeper_user_id", render: (id: string) => keeperName(id) },
+      {
+        title: "状态",
+        dataIndex: "status",
+        width: 90,
+        render: (status: number) => (Number(status) === 1 ? <Tag color="blue">启用</Tag> : <Tag>停用</Tag>)
+      },
+      {
+        title: "标签",
+        dataIndex: "labels",
+        render: (items: any[]) => {
+          const rows = items || [];
+          if (!rows.length) return "—";
+          return (
+            <Space wrap size="small">
+              {rows.map(item => (
+                <Tag key={String(item.id)} color={item.color || undefined}>
+                  {item.name}
+                </Tag>
+              ))}
+            </Space>
+          );
+        }
+      },
+      {
+        title: "操作",
+        key: "actions",
+        width: 290,
+        render: (row: any) => (
           <Space wrap>
-            <Button size="small" type="primary" onClick={() => setDraft(row)}>
-              编辑
+            <Button size="small" icon={<QrcodeOutlined />} onClick={() => navigate(`/asset/scan/${encodeURIComponent(String(row.code))}`)}>
+              扫码卡
             </Button>
-            {Number(row.status) === 1 ? (
-              <Button size="small" onClick={() => setStatus(row, 0)}>
-                停用
+            <Button size="small" icon={<PrinterOutlined />} onClick={() => setPrintTargets([row])}>
+              标签
+            </Button>
+            {canWrite ? (
+              <Button size="small" type="primary" onClick={() => setDraft(row)}>
+                编辑
               </Button>
-            ) : (
-              <Button size="small" onClick={() => setStatus(row, 1)}>
-                启用
-              </Button>
-            )}
+            ) : null}
+            {canWrite ? (
+              Number(row.status) === 1 ? (
+                <Button size="small" onClick={() => setStatus(row, 0)}>
+                  停用
+                </Button>
+              ) : (
+                <Button size="small" onClick={() => setStatus(row, 1)}>
+                  启用
+                </Button>
+              )
+            ) : null}
           </Space>
-        ) : null
-    }
-  ];
+        )
+      }
+    ],
+    [categoryLabel, deptName, keeperName, canWrite, setStatus, navigate]
+  );
+
+  const selectedAssets = useMemo(() => {
+    const set = new Set(selectedKeys);
+    return list.filter(row => set.has(String(row.id)));
+  }, [list, selectedKeys]);
+
+  const applySavedFilter = useCallback(
+    (query: Record<string, any>) => {
+      const nextValues = {
+        keyword: query.keyword ?? undefined,
+        status: query.status !== undefined && query.status !== "" ? Number(query.status) : undefined,
+        category: query.category ?? undefined,
+        department_id: query.department_id ?? undefined
+      };
+      filterForm.setFieldsValue(nextValues);
+      load(1, nextValues);
+    },
+    [filterForm, load]
+  );
+
+  const columnSettings = useColumnSettings("asset_admin", baseColumns, { lockedKeys: ["actions"] });
 
   const emptyText = !canRead ? "没有资产查看权限" : loadError ? "加载失败" : "暂无资产";
 
@@ -211,9 +266,12 @@ const AssetAdmin: FC = () => {
     <div className="admin-page">
       <PageIntroduction
         infos={infos}
-        introduction="资产按页返回，并按当前角色的数据范围过滤。可按关键字、状态、分类和部门筛选。停用与启用都通过保存状态完成。清空部门、保管人或标签后保存即取消关联。"
+        introduction="资产按页返回，并按当前角色的数据范围过滤。支持多选批量生成二维码/条形码标签并记录打印批次，扫码直达核验详情页。"
       />
       <div className="admin-card">
+        {canRead ? (
+          <SavedFilterBar resource="asset" getCurrentQuery={() => filterForm.getFieldsValue()} onApply={applySavedFilter} />
+        ) : null}
         <div className="admin-toolbar">
           {canRead ? (
             <Form form={filterForm} layout="inline" className="admin-filter-form" onFinish={() => load(1)}>
@@ -266,14 +324,38 @@ const AssetAdmin: FC = () => {
               添加资产
             </Button>
           ) : null}
+          {canRead ? (
+            <Button
+              icon={<PrinterOutlined />}
+              disabled={!selectedAssets.length}
+              onClick={() => setPrintTargets(selectedAssets)}>
+              批量打印标签{selectedAssets.length ? ` (${selectedAssets.length})` : ""}
+            </Button>
+          ) : null}
+          <ColumnSettings
+            items={columnSettings.items}
+            visibleCount={columnSettings.visibleCount}
+            isCustomized={columnSettings.isCustomized}
+            onToggle={columnSettings.toggleColumn}
+            onMove={columnSettings.moveColumn}
+            onReset={columnSettings.resetColumns}
+          />
         </div>
         <Table
           rowKey="id"
           loading={loading}
-          columns={columns}
+          columns={columnSettings.columns}
           dataSource={canRead ? list : []}
           locale={{ emptyText }}
-          scroll={{ x: 1100 }}
+          scroll={{ x: 1200 }}
+          rowSelection={
+            canRead
+              ? {
+                  selectedRowKeys: selectedKeys,
+                  onChange: keys => setSelectedKeys(keys.map(String))
+                }
+              : undefined
+          }
           pagination={{
             current: page,
             pageSize,
@@ -283,6 +365,14 @@ const AssetAdmin: FC = () => {
           }}
         />
       </div>
+      <AssetLabelPrintModal
+        open={Boolean(printTargets)}
+        assets={printTargets || []}
+        categoryLabel={categoryLabel}
+        deptName={deptName}
+        keeperName={keeperName}
+        onClose={() => setPrintTargets(null)}
+      />
       <Modal
         open={Boolean(draft)}
         title={draft?.id ? "编辑资产" : "添加资产"}

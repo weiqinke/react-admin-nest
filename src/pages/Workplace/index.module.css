@@ -46,7 +46,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 8px;
-  margin-top: 16px;
 }
 
 .entry {
@@ -84,17 +83,23 @@
 }
 
 .block {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 12px;
   margin-top: 12px;
 }
-.block :global(.admin-card) {
+.block > :global(.admin-card) {
   margin-top: 0;
+  min-width: 0;
 }
-.block :global(.ant-col) {
-  display: flex;
+.block > :only-child,
+.shortcuts {
+  grid-column: 1 / -1;
 }
-.block :global(.ant-col > section) {
-  flex: 1;
-  width: 100%;
+@media (max-width: 991px) {
+  .block {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .sectionHead {

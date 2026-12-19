@@ -54,7 +54,9 @@ function goAdminProxyEntry() {
 }
 const goAdminProxy = {
   "/api": goAdminProxyEntry(),
-  "/health": goAdminProxyEntry()
+  "/health": goAdminProxyEntry(),
+  "^/status(?:[?]|$)": goAdminProxyEntry(),
+  "^/readyz(?:[?]|$)": { ...goAdminProxyEntry(), rewrite: () => "/readyz?check=mail" }
 };
 
 // pnpm 路径里可能嵌套多层 node_modules，取最后一层才是实际包名。

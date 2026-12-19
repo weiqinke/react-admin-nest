@@ -1,3 +1,4 @@
+import AnnouncementPreview from "@/components/AnnouncementPreview";
 import { createAnnouncement, estimateAnnouncementAudience, updateAnnouncement, updateAnnouncementSchedule } from "@/api/announcement";
 import { listDictOptions } from "@/api/dict";
 import { listDepts, toDeptTree } from "@/api/platform";
@@ -18,6 +19,7 @@ function toIso(value) {
 
 const PlacardEditModal: FC<any> = ({ placard, onOk, onCancel }: any) => {
   const [form] = Form.useForm();
+  const [preview, setPreview] = useState(false);
   const locked = placard?.status === "published" || placard?.status === "revoked";
   const initialValues = placard?.id
     ? {
@@ -118,6 +120,13 @@ const PlacardEditModal: FC<any> = ({ placard, onOk, onCancel }: any) => {
       forceRender
       title={`${placard?.id ? (locked ? "生效时间" : "编辑") : "新增"}公告`}
       onOk={() => form.submit()}
+      footer={(_, { OkBtn, CancelBtn }) => (
+        <Space wrap>
+          <Button onClick={() => setPreview(true)}>预览</Button>
+          <CancelBtn />
+          <OkBtn />
+        </Space>
+      )}
       onCancel={onCancel}
       width={800}
       getContainer={false}>
@@ -205,6 +214,7 @@ const PlacardEditModal: FC<any> = ({ placard, onOk, onCancel }: any) => {
           </Col>
         </Row>
       </Form>
+      {preview && <AnnouncementPreview draft={form.getFieldsValue()} onClose={() => setPreview(false)} />}
     </Modal>
   );
 };

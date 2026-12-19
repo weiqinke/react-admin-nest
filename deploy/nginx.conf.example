@@ -62,6 +62,15 @@ server {
         proxy_pass http://127.0.0.1:8080;
     }
 
+    location = /status {
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    # 工作台只展示邮件熔断状态和待发送数量。
+    location = /readyz {
+        proxy_pass http://127.0.0.1:8080/readyz?check=mail;
+    }
+
     # proxy_pass 不写路径，原始 URI 和 ?token= 会原样转到 Go。
     # 读超时必须长于心跳间隔（前端 30 秒 ping）。默认 60 秒会把长连接掐掉。
     location /gows {
